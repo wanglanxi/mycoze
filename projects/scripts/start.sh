@@ -1,17 +1,18 @@
 #!/bin/bash
 set -Eeuo pipefail
 
-COZE_WORKSPACE_PATH="${COZE_WORKSPACE_PATH:-$(pwd)}"
+# 基于脚本位置定位项目根目录
+SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+PROJECT_DIR="$SCRIPT_DIR"
+cd "$PROJECT_DIR"
 
-PORT=5000
-DEPLOY_RUN_PORT="${DEPLOY_RUN_PORT:-$PORT}"
+# 显式声明关键环境变量
+export PORT=5000
+export HOSTNAME=0.0.0.0
 
+# 清理 5000 端口残留进程（幂等性）
+fuser -k 5000/tcp 2>/dev/null || true
+sleep 1
 
-start_service() {
-    cd "${COZE_WORKSPACE_PATH}"
-    echo "Starting HTTP service on port ${DEPLOY_RUN_PORT} for deploy..."
-    PORT=${DEPLOY_RUN_PORT} node dist/server.js
-}
-
-echo "Starting HTTP service on port ${DEPLOY_RUN_PORT} for deploy..."
-start_service
+echo "Starting HTTP service on port 5000..."
+exec node dist/server.js

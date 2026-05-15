@@ -1,8 +1,14 @@
 [project]
+sub_id = "dbce5b41"
+name = "projects"
 requires = [ "nodejs-24" ]
+project_type = "web"
 template = "nextjs"
 version = "0.0.21"
 appliedPatches = [ ]
+
+[preview]
+preview_enable = "enabled"
 
 [dev]
 build = [ "bash", "./scripts/prepare.sh" ]

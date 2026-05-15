@@ -63,3 +63,45 @@
 
 - 模板默认预装核心组件库 `shadcn/ui`，位于`src/components/ui/`目录下
 - Next.js 项目**必须默认**采用 shadcn/ui 组件、风格和规范，**除非用户指定用其他的组件和规范。**
+
+## Coze 项目配置
+
+### 工作区结构
+
+- **工作区根目录**: `/workspace/projects/`
+- **技术项目根目录**: `/workspace/projects/projects/`（子目录形式）
+
+### .coze 配置
+
+根 `.coze` 位于 `/workspace/projects/.coze`，子项目 `.coze` 位于 `/workspace/projects/projects/.coze`。
+
+**项目判断**:
+- `project_type`: `web`（Next.js 页面项目）
+- `preview_enable`: `enabled`
+- `runtime_requires`: `nodejs-24`
+
+**预览链路** (`[dev]`):
+- `build`: `bash projects/scripts/prepare.sh`（安装依赖）
+- `run`: `bash projects/scripts/dev.sh`（启动开发服务器）
+- 监听端口: `5000`，绑定地址: `0.0.0.0`
+
+**部署链路** (`[deploy]`):
+- `build`: `bash projects/scripts/build.sh`（Next.js build + tsup 打包）
+- `run`: `bash projects/scripts/start.sh`（启动生产服务）
+- `profile.kind`: `service`
+- `profile.flavor`: `web`
+
+### 脚本规范
+
+所有脚本基于自身位置定位项目根目录，不依赖 `COZE_WORKSPACE_PATH` 环境变量：
+```bash
+SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+PROJECT_DIR="$SCRIPT_DIR"
+cd "$PROJECT_DIR"
+```
+
+### 维护注意事项
+
+1. 修改脚本后需确保端口绑定为 `0.0.0.0:5000`
+2. 预览服务幂等性由脚本内部处理（`fuser -k 5000/tcp`）
+3. 生产部署使用 `node dist/server.js` 启动
