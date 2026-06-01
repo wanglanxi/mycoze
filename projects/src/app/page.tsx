@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { Download, Zap, ArrowRight, ExternalLink } from "lucide-react";
+import { Download, Zap, ArrowRight, ExternalLink, FileText } from "lucide-react";
 
 export default function HomePage() {
   return (
@@ -18,10 +18,37 @@ export default function HomePage() {
         </div>
 
         {/* Main Options */}
-        <div className="grid md:grid-cols-2 gap-6 mb-8">
+        <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-6 mb-8">
+          {/* Parse Prospectus - New Feature */}
+          <Link href="/parse-prospectus" className="group">
+            <div className="bg-gradient-to-br from-purple-500 to-indigo-600 rounded-2xl shadow-xl p-8 hover:shadow-2xl transition-all hover:-translate-y-1 relative overflow-hidden h-full">
+              <div className="absolute top-0 right-0 bg-yellow-400 text-yellow-900 text-xs px-3 py-1 rounded-bl-lg font-bold">
+                新功能
+              </div>
+              <div className="flex items-center gap-4 mb-4">
+                <div className="w-16 h-16 bg-white/20 backdrop-blur rounded-2xl flex items-center justify-center">
+                  <FileText className="w-8 h-8 text-white" />
+                </div>
+                <div>
+                  <h2 className="text-2xl font-bold text-white group-hover:text-yellow-300 transition">
+                    智能解析
+                  </h2>
+                  <p className="text-sm text-white/70">PDF内容提取</p>
+                </div>
+              </div>
+              <p className="text-white/90 mb-4">
+                输入基金代码，自动解析招募说明书中的费率、管理人、风险揭示等关键信息。
+              </p>
+              <div className="flex items-center gap-2 text-yellow-300 font-medium">
+                <span>开始使用</span>
+                <ArrowRight className="w-4 h-4 group-hover:translate-x-1 transition" />
+              </div>
+            </div>
+          </Link>
+
           {/* API Direct Download - Primary */}
           <Link href="/direct-api" className="group">
-            <div className="bg-white rounded-2xl shadow-xl p-8 hover:shadow-2xl transition-all hover:-translate-y-1 border-2 border-transparent hover:border-orange-500 relative overflow-hidden">
+            <div className="bg-white rounded-2xl shadow-xl p-8 hover:shadow-2xl transition-all hover:-translate-y-1 border-2 border-transparent hover:border-orange-500 relative overflow-hidden h-full">
               <div className="absolute top-0 right-0 bg-orange-500 text-white text-xs px-3 py-1 rounded-bl-lg font-bold">
                 推荐使用
               </div>
@@ -47,8 +74,8 @@ export default function HomePage() {
           </Link>
 
           {/* Direct Download */}
-          <Link href="/browser-tool" className="group">
-            <div className="bg-white rounded-2xl shadow-xl p-8 hover:shadow-2xl transition-all hover:-translate-y-1 border-2 border-transparent hover:border-blue-500">
+          <Link href="/browser-tool" className="group md:col-span-2 lg:col-span-2">
+            <div className="bg-white rounded-2xl shadow-xl p-8 hover:shadow-2xl transition-all hover:-translate-y-1 border-2 border-transparent hover:border-blue-500 h-full">
               <div className="flex items-center gap-4 mb-4">
                 <div className="w-16 h-16 bg-gradient-to-br from-blue-400 to-indigo-600 rounded-2xl flex items-center justify-center">
                   <Download className="w-8 h-8 text-white" />
