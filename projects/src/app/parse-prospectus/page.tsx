@@ -1,27 +1,35 @@
 'use client';
 
 import { useState } from 'react';
-import { FileText, Download, AlertTriangle, TrendingUp, RefreshCw, ChevronRight } from 'lucide-react';
 
-interface ParsedResult {
+interface PurchaseFeeItem {
+  condition: string;
+  rate: string;
+}
+
+interface RedemptionFeeItem {
+  period: string;
+  rate: string;
+}
+
+interface ParsedData {
   productCode: string;
   productName: string;
   fundManager: string;
-  purchaseFeeRate: string;
-  redemptionFeeRate: string;
+  purchaseFeeTable: PurchaseFeeItem[];
+  redemptionFeeTable: RedemptionFeeItem[];
   riskDisclosureSection: string;
-  rawText?: string;
 }
 
-export default function ParsePage() {
-  const [fundCode, setFundCode] = useState('');
+export default function ParseProspectus() {
+  const [code, setCode] = useState('');
   const [loading, setLoading] = useState(false);
-  const [result, setResult] = useState<ParsedResult | null>(null);
+  const [result, setResult] = useState<ParsedData | null>(null);
   const [error, setError] = useState('');
-  const [showRawText, setShowRawText] = useState(false);
+  const [pdfUrl, setPdfUrl] = useState('');
 
   const handleParse = async () => {
-    if (!fundCode.trim()) {
+    if (!code.trim()) {
       setError('请输入基金代码');
       return;
     }
@@ -31,37 +39,25 @@ export default function ParsePage() {
     setResult(null);
 
     try {
-      const resp = await fetch(`/api/parse-prospectus?code=${fundCode.trim()}`);
-      const data = await resp.json();
+      const response = await fetch(`/api/parse-prospectus?code=${code.trim()}`);
+      const data = await response.json();
 
-      if (data.success && data.data) {
+      if (data.success) {
         setResult(data.data);
+        setPdfUrl(data.pdfUrl);
       } else {
         setError(data.error || '解析失败');
       }
     } catch (e: any) {
-      setError('请求失败: ' + e.message);
+      setError('网络请求失败: ' + e.message);
     } finally {
       setLoading(false);
     }
   };
 
-  const handleDownloadPdf = async () => {
-    try {
-      const resp = await fetch(`/api/icbc-api?code=${fundCode.trim()}`);
-      const contentType = resp.headers.get('content-type') || '';
-
-      if (contentType.includes('application/pdf')) {
-        const blob = await resp.blob();
-        const url = window.URL.createObjectURL(blob);
-        const a = document.createElement('a');
-        a.href = url;
-        a.download = `${fundCode.trim()}_招募说明书.pdf`;
-        a.click();
-        window.URL.revokeObjectURL(url);
-      }
-    } catch (e) {
-      setError('下载失败');
+  const handleKeyPress = (e: React.KeyboardEvent) => {
+    if (e.key === 'Enter') {
+      handleParse();
     }
   };
 
@@ -72,27 +68,29 @@ export default function ParsePage() {
         <div className="text-center mb-8">
           <div className="inline-flex items-center gap-3 mb-4">
             <div className="w-14 h-14 bg-gradient-to-br from-blue-600 to-indigo-600 rounded-2xl flex items-center justify-center shadow-lg">
-              <FileText className="w-7 h-7 text-white" />
+              <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="w-7 h-7 text-white">
+                <path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"></path>
+                <path d="M14 2v4a2 2 0 0 0 2 2h4"></path>
+                <path d="M10 9H8"></path>
+                <path d="M16 13H8"></path>
+                <path d="M16 17H8"></path>
+              </svg>
             </div>
             <h1 className="text-3xl font-bold text-gray-900">招募说明书智能解析</h1>
           </div>
           <p className="text-gray-600">输入基金代码，自动解析招募说明书中的关键信息</p>
         </div>
 
-        {/* Search Box */}
+        {/* Search Input */}
         <div className="bg-white rounded-2xl shadow-xl p-6 mb-6">
           <div className="flex gap-3 mb-4">
             <input
               type="text"
-              value={fundCode}
-              onChange={(e) => {
-                setFundCode(e.target.value);
-                setError('');
-                setResult(null);
-              }}
-              onKeyDown={(e) => e.key === 'Enter' && handleParse()}
-              placeholder="输入基金代码，如: 027051"
+              placeholder="输入基金代码，如: 320022"
               className="flex-1 px-5 py-4 border-2 border-gray-200 rounded-xl text-lg focus:outline-none focus:border-blue-500 transition"
+              value={code}
+              onChange={(e) => setCode(e.target.value)}
+              onKeyPress={handleKeyPress}
               maxLength={6}
             />
             <button
@@ -102,182 +100,145 @@ export default function ParsePage() {
             >
               {loading ? (
                 <>
-                  <RefreshCw className="w-5 h-5 animate-spin" />
+                  <svg className="animate-spin h-5 w-5" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
+                    <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
+                    <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+                  </svg>
                   解析中...
                 </>
               ) : (
                 <>
-                  <FileText className="w-5 h-5" />
-                  解析招募说明书
+                  <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="w-5 h-5">
+                    <circle cx="11" cy="11" r="8"></circle>
+                    <path d="m21 21-4.3-4.3"></path>
+                  </svg>
+                  解析
                 </>
               )}
             </button>
           </div>
-
-          <div className="flex items-center gap-2 text-sm text-gray-500 mb-4">
-            <span>示例代码：</span>
-            {['027051', '000001', '510050', '159919'].map(code => (
-              <button
-                key={code}
-                onClick={() => setFundCode(code)}
-                className="px-3 py-1 bg-gray-100 rounded-full hover:bg-blue-100 hover:text-blue-700 transition"
-              >
-                {code}
-              </button>
-            ))}
-          </div>
-
-          {error && (
-            <div className="p-4 bg-red-50 border border-red-200 text-red-700 rounded-xl flex items-center gap-2">
-              <AlertTriangle className="w-5 h-5" />
-              {error}
-            </div>
-          )}
-
-          {loading && (
-            <div className="p-4 bg-blue-50 border border-blue-200 text-blue-700 rounded-xl">
-              <div className="flex items-center gap-3">
-                <RefreshCw className="w-5 h-5 animate-spin" />
-                <span>正在下载并解析招募说明书，请稍候...</span>
-              </div>
-              <div className="mt-2 text-sm text-blue-600">
-                1. 下载PDF文档 → 2. 提取文本内容 → 3. 智能解析关键信息
-              </div>
-            </div>
-          )}
+          <p className="text-sm text-gray-500">支持的代码示例：320022、027051 等</p>
         </div>
+
+        {/* Error Message */}
+        {error && (
+          <div className="bg-red-50 border border-red-200 rounded-xl p-4 mb-6">
+            <p className="text-red-600">{error}</p>
+          </div>
+        )}
 
         {/* Results */}
         {result && (
           <div className="space-y-6">
-            {/* Main Info Card */}
+            {/* Basic Info */}
             <div className="bg-white rounded-2xl shadow-xl p-6">
-              <h2 className="text-xl font-bold text-gray-900 mb-6 flex items-center gap-2">
-                <FileText className="w-6 h-6 text-blue-600" />
+              <h2 className="text-xl font-bold text-gray-900 mb-4 flex items-center gap-2">
+                <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="w-6 h-6 text-blue-600">
+                  <path d="M14.5 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7.5L14.5 2z"></path>
+                  <polyline points="14 2 14 8 20 8"></polyline>
+                </svg>
                 基本信息
               </h2>
-              <div className="grid md:grid-cols-2 gap-4">
-                <div className="p-4 bg-gray-50 rounded-xl">
-                  <div className="text-sm text-gray-500 mb-1">产品代码</div>
-                  <div className="text-xl font-bold text-gray-900">{result.productCode || '-'}</div>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div className="bg-gray-50 rounded-xl p-4">
+                  <p className="text-sm text-gray-500 mb-1">基金代码</p>
+                  <p className="text-lg font-semibold text-gray-900">{result.productCode}</p>
                 </div>
-                <div className="p-4 bg-gray-50 rounded-xl">
-                  <div className="text-sm text-gray-500 mb-1">产品名称</div>
-                  <div className="text-xl font-bold text-gray-900">{result.productName || '-'}</div>
+                <div className="bg-gray-50 rounded-xl p-4">
+                  <p className="text-sm text-gray-500 mb-1">基金名称</p>
+                  <p className="text-lg font-semibold text-gray-900">{result.productName}</p>
                 </div>
-                <div className="p-4 bg-gray-50 rounded-xl md:col-span-2">
-                  <div className="text-sm text-gray-500 mb-1">基金管理人</div>
-                  <div className="text-xl font-bold text-gray-900">{result.fundManager || '-'}</div>
+                <div className="bg-gray-50 rounded-xl p-4">
+                  <p className="text-sm text-gray-500 mb-1">基金管理人</p>
+                  <p className="text-lg font-semibold text-gray-900">{result.fundManager}</p>
+                </div>
+                <div className="bg-gray-50 rounded-xl p-4">
+                  <p className="text-sm text-gray-500 mb-1">风险揭示章节</p>
+                  <p className="text-lg font-semibold text-blue-600">{result.riskDisclosureSection}</p>
                 </div>
               </div>
             </div>
 
-            {/* Fee Rates Card */}
+            {/* Purchase Fee Table */}
             <div className="bg-white rounded-2xl shadow-xl p-6">
-              <h2 className="text-xl font-bold text-gray-900 mb-6 flex items-center gap-2">
-                <TrendingUp className="w-6 h-6 text-green-600" />
-                费率信息
+              <h2 className="text-xl font-bold text-gray-900 mb-4 flex items-center gap-2">
+                <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="w-6 h-6 text-green-600">
+                  <line x1="12" x2="12" y1="2" y2="22"></line>
+                  <path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"></path>
+                </svg>
+                申购费率表
               </h2>
-              <div className="grid md:grid-cols-2 gap-4">
-                <div className="p-6 bg-gradient-to-br from-green-50 to-emerald-50 rounded-xl border-2 border-green-100">
-                  <div className="flex items-center gap-2 text-green-700 mb-2">
-                    <TrendingUp className="w-5 h-5" />
-                    <span className="font-medium">申购费率</span>
-                  </div>
-                  <div className="text-3xl font-bold text-green-800">
-                    {result.purchaseFeeRate || '-'}
-                  </div>
-                  <div className="text-sm text-green-600 mt-2">前端申购费用</div>
+              {result.purchaseFeeTable && result.purchaseFeeTable.length > 0 ? (
+                <div className="overflow-x-auto">
+                  <table className="w-full">
+                    <thead>
+                      <tr className="bg-gradient-to-r from-green-50 to-emerald-50">
+                        <th className="px-6 py-3 text-left text-sm font-semibold text-gray-700">申购金额</th>
+                        <th className="px-6 py-3 text-left text-sm font-semibold text-gray-700">申购费率</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-gray-100">
+                      {result.purchaseFeeTable.map((item, index) => (
+                        <tr key={index} className="hover:bg-gray-50">
+                          <td className="px-6 py-4 text-gray-900 font-medium">{item.condition}</td>
+                          <td className="px-6 py-4 text-green-600 font-bold">{item.rate}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
                 </div>
-                <div className="p-6 bg-gradient-to-br from-orange-50 to-amber-50 rounded-xl border-2 border-orange-100">
-                  <div className="flex items-center gap-2 text-orange-700 mb-2">
-                    <TrendingUp className="w-5 h-5" />
-                    <span className="font-medium">赎回费率</span>
-                  </div>
-                  <div className="text-3xl font-bold text-orange-800">
-                    {result.redemptionFeeRate || '-'}
-                  </div>
-                  <div className="text-sm text-orange-600 mt-2">持有期间赎回费用</div>
-                </div>
-              </div>
+              ) : (
+                <p className="text-gray-500 text-center py-4">未找到申购费率信息</p>
+              )}
             </div>
 
-            {/* Risk Disclosure Card */}
+            {/* Redemption Fee Table */}
             <div className="bg-white rounded-2xl shadow-xl p-6">
-              <h2 className="text-xl font-bold text-gray-900 mb-6 flex items-center gap-2">
-                <AlertTriangle className="w-6 h-6 text-amber-600" />
-                风险揭示章节
+              <h2 className="text-xl font-bold text-gray-900 mb-4 flex items-center gap-2">
+                <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="w-6 h-6 text-orange-600">
+                  <path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"></path>
+                  <path d="M21 3v5h-5"></path>
+                </svg>
+                赎回费率表
               </h2>
-              <div className="p-6 bg-gradient-to-br from-amber-50 to-orange-50 rounded-xl border-2 border-amber-100">
-                <div className="text-lg font-semibold text-amber-800 mb-2">
-                  {result.riskDisclosureSection || '-'}
+              {result.redemptionFeeTable && result.redemptionFeeTable.length > 0 ? (
+                <div className="overflow-x-auto">
+                  <table className="w-full">
+                    <thead>
+                      <tr className="bg-gradient-to-r from-orange-50 to-amber-50">
+                        <th className="px-6 py-3 text-left text-sm font-semibold text-gray-700">持有期限</th>
+                        <th className="px-6 py-3 text-left text-sm font-semibold text-gray-700">赎回费率</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-gray-100">
+                      {result.redemptionFeeTable.map((item, index) => (
+                        <tr key={index} className="hover:bg-gray-50">
+                          <td className="px-6 py-4 text-gray-900 font-medium">{item.period}</td>
+                          <td className="px-6 py-4 text-orange-600 font-bold">{item.rate}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
                 </div>
-                <div className="text-sm text-amber-600 mt-3">
-                  风险揭示通常位于招募说明书的第X部分或第X章，请查阅上述位置获取完整的风险揭示内容。
-                </div>
-              </div>
+              ) : (
+                <p className="text-gray-500 text-center py-4">未找到赎回费率信息</p>
+              )}
             </div>
 
-            {/* Actions */}
-            <div className="flex gap-4">
-              <button
-                onClick={handleDownloadPdf}
-                className="flex-1 px-6 py-4 bg-gradient-to-r from-blue-600 to-indigo-600 text-white rounded-xl hover:from-blue-700 hover:to-indigo-700 font-semibold flex items-center justify-center gap-2 shadow-lg transition"
-              >
-                <Download className="w-5 h-5" />
-                下载原始PDF
-              </button>
-              <button
-                onClick={() => setShowRawText(!showRawText)}
-                className="px-6 py-4 bg-gray-100 text-gray-700 rounded-xl hover:bg-gray-200 font-semibold flex items-center justify-center gap-2 transition"
-              >
-                {showRawText ? '隐藏' : '查看'}提取文本
-                <ChevronRight className={`w-5 h-5 transition-transform ${showRawText ? 'rotate-90' : ''}`} />
-              </button>
-            </div>
-
-            {/* Raw Text */}
-            {showRawText && result.rawText && (
-              <div className="bg-white rounded-2xl shadow-xl p-6">
-                <h3 className="font-bold text-gray-900 mb-4">提取的原始文本（前5000字符）</h3>
-                <pre className="whitespace-pre-wrap text-sm text-gray-600 bg-gray-50 p-4 rounded-xl max-h-96 overflow-y-auto font-mono">
-                  {result.rawText}
-                </pre>
+            {/* PDF Link */}
+            {pdfUrl && (
+              <div className="bg-blue-50 border border-blue-200 rounded-xl p-4">
+                <p className="text-sm text-gray-600 mb-2">原始招募说明书：</p>
+                <a
+                  href={pdfUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="text-blue-600 hover:text-blue-800 underline break-all"
+                >
+                  {pdfUrl}
+                </a>
               </div>
             )}
-          </div>
-        )}
-
-        {/* Footer Info */}
-        {!result && !loading && (
-          <div className="bg-white/60 backdrop-blur rounded-2xl p-6">
-            <h3 className="font-bold text-gray-900 mb-4">解析内容说明</h3>
-            <div className="grid md:grid-cols-2 gap-4 text-sm text-gray-600">
-              <div className="flex items-start gap-2">
-                <div className="w-6 h-6 bg-blue-100 text-blue-600 rounded-full flex items-center justify-center text-xs font-bold mt-0.5">1</div>
-                <span><strong>产品代码</strong> - 基金唯一标识代码</span>
-              </div>
-              <div className="flex items-start gap-2">
-                <div className="w-6 h-6 bg-blue-100 text-blue-600 rounded-full flex items-center justify-center text-xs font-bold mt-0.5">2</div>
-                <span><strong>产品名称</strong> - 基金的正式名称</span>
-              </div>
-              <div className="flex items-start gap-2">
-                <div className="w-6 h-6 bg-blue-100 text-blue-600 rounded-full flex items-center justify-center text-xs font-bold mt-0.5">3</div>
-                <span><strong>基金管理人</strong> - 管理该基金的公司</span>
-              </div>
-              <div className="flex items-start gap-2">
-                <div className="w-6 h-6 bg-blue-100 text-blue-600 rounded-full flex items-center justify-center text-xs font-bold mt-0.5">4</div>
-                <span><strong>申购费率</strong> - 购买基金时的手续费率</span>
-              </div>
-              <div className="flex items-start gap-2">
-                <div className="w-6 h-6 bg-blue-100 text-blue-600 rounded-full flex items-center justify-center text-xs font-bold mt-0.5">5</div>
-                <span><strong>赎回费率</strong> - 卖出基金时的手续费率</span>
-              </div>
-              <div className="flex items-start gap-2">
-                <div className="w-6 h-6 bg-blue-100 text-blue-600 rounded-full flex items-center justify-center text-xs font-bold mt-0.5">6</div>
-                <span><strong>风险揭示章节</strong> - 风险揭示在招募说明书中的位置</span>
-              </div>
-            </div>
           </div>
         )}
       </div>
