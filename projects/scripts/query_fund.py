@@ -190,7 +190,9 @@ def extract_risk_section(pdf_path: str) -> str:
         
         # 查找风险揭示章节
         patterns = [
-            # 目录格式
+            # 目录格式：数字+风险揭示（如"十八、风险揭示"）
+            r'([零一二三四五六七八九十百千0-9]+)[、,，]\s*风险揭示',
+            # 目录格式：风险揭示...第...部分
             r'风险揭示[^\n甲乙丙丁]*?第[零一二三四五六七八九十百千0-9]+部分',
             r'风险揭示的??(?:内容|说明|披露)[^\n]*?(?:第[零一二三四五六七八九十百千0-9]+部分|第[0-9]+部分)',
             r'(?:第[零一二三四五六七八九十百千0-9]+部分|第[0-9]+部分)[^\n]*?风险揭示',
@@ -200,10 +202,14 @@ def extract_risk_section(pdf_path: str) -> str:
             match = re.search(pattern, full_text)
             if match:
                 section = match.group(0)
-                # 提取章节号
+                # 提取章节号：优先匹配"第X部分"格式
                 section_match = re.search(r'第[零一二三四五六七八九十百千0-9]+部分', section)
                 if section_match:
                     return section_match.group(0)
+                # 如果匹配的是"十八、风险揭示"格式，直接返回"第X部分"
+                chinese_match = re.search(r'([零一二三四五六七八九十百千0-9]+)[、,，]\s*风险揭示', section)
+                if chinese_match:
+                    return f"第{chinese_match.group(1)}部分"
         
         # 如果没找到目录中的，尝试搜索页面中的章节标题
         if '风险揭示' in full_text:
@@ -289,7 +295,11 @@ def main():
     print(f"正在获取基金 {fund_code} 详情...", file=sys.stderr)
     fund_detail = get_fund_detail(fund_code)
     if fund_detail:
-        result["productName"] = fund_detail.get('fundName', '') + fund_detail.get('fundTypeName', '')
+        # 使用fundName（完整名称）或fundShortName（短名称），不拼接基金类型
+        fund_name = fund_detail.get('fundShortName', '') or fund_detail.get('fundName', '')
+        # 清理基金名称，移除可能的类型后缀
+        fund_name = re.sub(r'(债券型|股票型|混合型|指数型|货币式)[^A-Za-z0-9]*.*$', '', fund_name)
+        result["productName"] = fund_name
         result["fundManager"] = fund_detail.get('fundCompanyName', '')
         print(f"基金名称: {result['productName']}", file=sys.stderr)
         print(f"基金管理人: {result['fundManager']}", file=sys.stderr)
