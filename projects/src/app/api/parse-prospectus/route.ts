@@ -1,198 +1,196 @@
 import { NextRequest, NextResponse } from 'next/server';
-import https from 'https';
-import crypto from 'crypto';
-import { spawn } from 'child_process';
+import { spawn, ChildProcess } from 'child_process';
 import path from 'path';
-import fs from 'fs';
+import { writeFile, unlink, readFile } from 'fs/promises';
+import { existsSync } from 'fs';
 
-const API_HOST = 'papi.icbc.com.cn';
-const API_PATH = '/fundPage/fundOverview/fundDocument';
-const SSL_OP_LEGACY_SERVER_CONNECT = 0x00040000;
+export async function GET(request: NextRequest) {
+  const searchParams = request.nextUrl.searchParams;
+  const code = searchParams.get('code');
 
-interface ParsedProspectus {
-  productCode: string;
-  productName: string;
-  fundManager: string;
-  purchaseFeeRate: string;
-  redemptionFeeRate: string;
-  riskDisclosureSection: string;
-  rawText: string;
-}
+  if (!code) {
+    return NextResponse.json(
+      { success: false, error: '请提供基金代码' },
+      { status: 400 }
+    );
+  }
 
-// 获取招募说明书PDF链接
-async function fetchProspectusUrl(fundCode: string): Promise<string | null> {
-  return new Promise((resolve, reject) => {
-    const body = JSON.stringify({
-      fundId: fundCode,
-      fundCode: fundCode,
-      pageNo: 1,
-      pageSize: 20,
-      busiType: '0',
-      docType: ''
-    });
+  if (!/^\d{6}$/.test(code)) {
+    return NextResponse.json(
+      { success: false, error: '基金代码必须是6位数字' },
+      { status: 400 }
+    );
+  }
 
-    const agent = new https.Agent({
-      rejectUnauthorized: false,
-      secureOptions: crypto.constants.SSL_OP_LEGACY_SERVER_CONNECT,
-      keepAlive: true,
-    });
-
-    const options: https.RequestOptions = {
-      hostname: API_HOST,
-      path: API_PATH,
-      method: 'POST',
-      agent,
-      headers: {
-        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
-        'Content-Type': 'application/json',
-        'Accept': 'application/json, text/plain, */*',
-        'Referer': `https://www.icbc.com.cn/webpage/fund/fundinfo?fundId=${fundCode}`,
-        'Origin': 'https://www.icbc.com.cn'
-      }
-    };
-
-    const req = https.request(options, (res) => {
-      let data = '';
-      res.on('data', (chunk) => data += chunk);
-      res.on('end', () => {
-        try {
-          const result = JSON.parse(data);
-          const documents: any[] = result?.data?.list || [];
-          const prospectus = documents.find((doc: any) => doc.displayName?.includes('招募说明书'));
-          if (prospectus && prospectus.oaasUrl) {
-            resolve('https:' + prospectus.oaasUrl);
-          } else {
-            resolve(null);
-          }
-        } catch (e) {
-          reject(new Error('解析API响应失败'));
-        }
+  try {
+    const scriptPath = path.join(process.cwd(), 'scripts', 'query_fund.py');
+    
+    const result = await new Promise<{ stdout: string; stderr: string; code: number }>((resolve, reject) => {
+      const childProcess: ChildProcess = spawn('python3', [scriptPath, code], {
+        cwd: path.join(process.cwd()),
       });
+
+      let stdout = '';
+      let stderr = '';
+
+      childProcess.stdout?.on('data', (data: Buffer) => {
+        stdout += data.toString();
+      });
+
+      childProcess.stderr?.on('data', (data: Buffer) => {
+        stderr += data.toString();
+      });
+
+      childProcess.on('close', (code: number | null) => {
+        resolve({ stdout, stderr, code: code || 0 });
+      });
+
+      childProcess.on('error', (err: Error) => {
+        reject(err);
+      });
+
+      // 30秒超时
+      setTimeout(() => {
+        childProcess.kill();
+        reject(new Error('查询超时'));
+      }, 30000);
     });
 
-    req.on('error', reject);
-    req.write(body);
-    req.end();
-  });
-}
-
-// 下载PDF
-async function downloadPdf(url: string): Promise<Buffer> {
-  return new Promise((resolve, reject) => {
-    const agent = new https.Agent({
-      rejectUnauthorized: false,
-      secureOptions: crypto.constants.SSL_OP_LEGACY_SERVER_CONNECT,
-    });
-
-    const req = https.get(url, { agent }, (res) => {
-      if (res.statusCode !== 200) {
-        reject(new Error(`下载失败: ${res.statusCode}`));
-        return;
-      }
-      const chunks: Buffer[] = [];
-      res.on('data', (chunk) => chunks.push(chunk));
-      res.on('end', () => resolve(Buffer.concat(chunks)));
-    });
-
-    req.on('error', reject);
-    req.setTimeout(30000, () => {
-      req.destroy();
-      reject(new Error('下载超时'));
-    });
-  });
-}
-
-// 使用Python脚本解析PDF
-async function parsePdfWithPython(pdfBuffer: Buffer, fundCode: string): Promise<ParsedProspectus> {
-  return new Promise((resolve, reject) => {
-    // 保存PDF到临时文件
-    const tmpDir = '/tmp';
-    const pdfPath = path.join(tmpDir, `prospectus_${Date.now()}.pdf`);
-    
-    fs.writeFileSync(pdfPath, pdfBuffer);
-
-    const scriptPath = path.join(process.cwd(), 'scripts', 'parse_pdf.py');
-    
-    const python = spawn('python3', [scriptPath, pdfPath, fundCode]);
-    
-    let stdout = '';
-    let stderr = '';
-
-    python.stdout.on('data', (data) => {
-      stdout += data.toString();
-    });
-
-    python.stderr.on('data', (data) => {
-      stderr += data.toString();
-    });
-
-    python.on('close', (code) => {
-      // 清理临时文件
+    if (result.code === 0 && result.stdout) {
       try {
-        fs.unlinkSync(pdfPath);
+        const data = JSON.parse(result.stdout);
+        
+        // 检查是否有错误
+        if (data.error) {
+          return NextResponse.json(
+            { success: false, error: data.error },
+            { status: 500 }
+          );
+        }
+
+        return NextResponse.json({
+          success: true,
+          data: data,
+        });
+      } catch (parseError) {
+        return NextResponse.json(
+          { success: false, error: '数据解析失败' },
+          { status: 500 }
+        );
+      }
+    } else {
+      return NextResponse.json(
+        { success: false, error: result.stderr || '查询失败' },
+        { status: 500 }
+      );
+    }
+  } catch (error) {
+    console.error('查询基金信息失败:', error);
+    return NextResponse.json(
+      { success: false, error: '服务器内部错误' },
+      { status: 500 }
+    );
+  }
+}
+
+export async function POST(request: NextRequest) {
+  try {
+    const formData = await request.formData();
+    const file = formData.get('file') as File;
+
+    if (!file) {
+      return NextResponse.json(
+        { success: false, error: '请上传Excel文件' },
+        { status: 400 }
+      );
+    }
+
+    // 检查文件类型
+    const fileName = file.name.toLowerCase();
+    if (!fileName.endsWith('.xlsx') && !fileName.endsWith('.xls')) {
+      return NextResponse.json(
+        { success: false, error: '请上传Excel文件(.xlsx或.xls)' },
+        { status: 400 }
+      );
+    }
+
+    // 保存上传的文件
+    const inputPath = path.join('/tmp', `input_${Date.now()}.xlsx`);
+    const outputPath = path.join('/tmp', `output_${Date.now()}.xlsx`);
+    
+    const buffer = Buffer.from(await file.arrayBuffer());
+    await writeFile(inputPath, buffer);
+
+    // 执行批量处理
+    const scriptPath = path.join(process.cwd(), 'scripts', 'batch_query.py');
+    
+    const result = await new Promise<{ stdout: string; stderr: string; code: number }>((resolve, reject) => {
+      const childProcess: ChildProcess = spawn('python3', [scriptPath, inputPath, outputPath], {
+        cwd: path.join(process.cwd()),
+      });
+
+      let stdout = '';
+      let stderr = '';
+
+      childProcess.stdout?.on('data', (data: Buffer) => {
+        stdout += data.toString();
+      });
+
+      childProcess.stderr?.on('data', (data: Buffer) => {
+        stderr += data.toString();
+      });
+
+      childProcess.on('close', (code: number | null) => {
+        resolve({ stdout, stderr, code: code || 0 });
+      });
+
+      childProcess.on('error', (err: Error) => {
+        reject(err);
+      });
+
+      // 5分钟超时（批量处理可能需要更长时间）
+      setTimeout(() => {
+        childProcess.kill();
+        reject(new Error('处理超时'));
+      }, 300000);
+    });
+
+    // 清理输入文件
+    try {
+      await unlink(inputPath);
+    } catch (e) {
+      // ignore
+    }
+
+    if (result.code === 0 && existsSync(outputPath)) {
+      // 读取输出文件
+      const outputBuffer = await readFile(outputPath);
+      
+      // 清理输出文件
+      try {
+        await unlink(outputPath);
       } catch (e) {
         // ignore
       }
 
-      if (code === 0) {
-        try {
-          const result = JSON.parse(stdout);
-          if (result.error) {
-            reject(new Error(result.error));
-          } else {
-            resolve(result);
-          }
-        } catch (e) {
-          reject(new Error('解析结果格式错误'));
-        }
-      } else {
-        reject(new Error(stderr || 'Python解析失败'));
-      }
-    });
-
-    python.on('error', (err) => {
-      reject(err);
-    });
-  });
-}
-
-export async function GET(request: NextRequest) {
-  const { searchParams } = new URL(request.url);
-  const fundCode = searchParams.get('code');
-
-  if (!fundCode) {
-    return NextResponse.json({
-      success: false,
-      error: '请提供基金代码'
-    });
-  }
-
-  try {
-    // 1. 获取PDF链接
-    const pdfUrl = await fetchProspectusUrl(fundCode);
-    if (!pdfUrl) {
-      return NextResponse.json({
-        success: false,
-        error: '未找到该基金的招募说明书'
+      return new NextResponse(outputBuffer, {
+        status: 200,
+        headers: {
+          'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+          'Content-Disposition': `attachment; filename="基金信息查询结果.xlsx"`,
+        },
       });
+    } else {
+      return NextResponse.json(
+        { success: false, error: result.stderr || '批量处理失败' },
+        { status: 500 }
+      );
     }
-
-    // 2. 下载PDF
-    const pdfBuffer = await downloadPdf(pdfUrl);
-
-    // 3. 使用Python解析PDF
-    const parsed = await parsePdfWithPython(pdfBuffer, fundCode);
-
-    return NextResponse.json({
-      success: true,
-      data: parsed,
-      pdfUrl: pdfUrl
-    });
-
-  } catch (error: any) {
-    return NextResponse.json({
-      success: false,
-      error: '解析失败: ' + error.message
-    });
+  } catch (error) {
+    console.error('批量处理失败:', error);
+    return NextResponse.json(
+      { success: false, error: '服务器内部错误' },
+      { status: 500 }
+    );
   }
 }
