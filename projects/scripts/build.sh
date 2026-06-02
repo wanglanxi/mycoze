@@ -11,7 +11,7 @@ pnpm install --prefer-frozen-lockfile
 
 # 安装Python依赖（用于基金数据处理脚本）
 echo "Installing Python dependencies..."
-pip install pdfplumber openpyxl --quiet
+python3 -m pip install pdfplumber openpyxl --quiet || pip3 install pdfplumber openpyxl --quiet || pip install pdfplumber openpyxl --quiet
 
 echo "Building the Next.js project..."
 pnpm next build
