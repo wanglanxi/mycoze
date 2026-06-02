@@ -4,6 +4,23 @@ import path from 'path';
 import { writeFile, unlink, readFile } from 'fs/promises';
 import { existsSync } from 'fs';
 
+// 进度状态（与batch-progress共享）
+let batchProgress = {
+  total: 0,
+  current: 0,
+  currentCode: '',
+  fundName: '',
+  status: 'idle' as 'idle' | 'processing' | 'completed' | 'error'
+};
+
+// 导出给其他路由使用
+export { batchProgress };
+
+// 更新进度的辅助函数
+async function updateProgress(total: number, current: number, currentCode: string, fundName: string, status: 'idle' | 'processing' | 'completed' | 'error') {
+  batchProgress = { total, current, currentCode, fundName, status };
+}
+
 export async function GET(request: NextRequest) {
   const searchParams = request.nextUrl.searchParams;
   const code = searchParams.get('code');
@@ -121,10 +138,16 @@ export async function POST(request: NextRequest) {
     const buffer = Buffer.from(await file.arrayBuffer());
     await writeFile(inputPath, buffer);
 
+    // 重置进度状态
+    await updateProgress(0, 0, '', '', 'idle');
+
     // 执行批量处理
     const scriptPath = path.join(process.cwd(), 'scripts', 'batch_query.py');
     
     const result = await new Promise<{ stdout: string; stderr: string; code: number }>((resolve, reject) => {
+      // 更新状态为处理中
+      batchProgress = { ...batchProgress, status: 'processing' };
+      
       const childProcess: ChildProcess = spawn('python3', [scriptPath, inputPath, outputPath], {
         cwd: path.join(process.cwd()),
       });
@@ -132,8 +155,22 @@ export async function POST(request: NextRequest) {
       let stdout = '';
       let stderr = '';
 
+      // 解析进度输出
       childProcess.stdout?.on('data', (data: Buffer) => {
-        stdout += data.toString();
+        const output = data.toString();
+        stdout += output;
+        
+        // 解析进度行: "PROGRESS:current/total-fundCode-fundName"
+        const progressMatch = output.match(/PROGRESS:(\d+)\/(\d+)-([^-]+)-(.+)/);
+        if (progressMatch) {
+          batchProgress = {
+            total: parseInt(progressMatch[2]),
+            current: parseInt(progressMatch[1]),
+            currentCode: progressMatch[3],
+            fundName: progressMatch[4],
+            status: 'processing'
+          };
+        }
       });
 
       childProcess.stderr?.on('data', (data: Buffer) => {
@@ -163,6 +200,9 @@ export async function POST(request: NextRequest) {
     }
 
     if (result.code === 0 && existsSync(outputPath)) {
+      // 更新进度为完成
+      await updateProgress(batchProgress.total, batchProgress.total, '', '', 'completed');
+      
       // 读取输出文件
       const outputBuffer = await readFile(outputPath);
       
@@ -184,12 +224,17 @@ export async function POST(request: NextRequest) {
         },
       });
     } else {
+      // 更新进度为错误
+      await updateProgress(batchProgress.total, batchProgress.current, batchProgress.currentCode, batchProgress.fundName, 'error');
+      
       return NextResponse.json(
         { success: false, error: result.stderr || '批量处理失败' },
         { status: 500 }
       );
     }
   } catch (error) {
+    // 更新进度为错误
+    await updateProgress(batchProgress.total, batchProgress.current, batchProgress.currentCode, batchProgress.fundName, 'error');
     console.error('批量处理失败:', error);
     return NextResponse.json(
       { success: false, error: '服务器内部错误' },

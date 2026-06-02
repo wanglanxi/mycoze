@@ -342,8 +342,11 @@ def write_excel(file_path: str, data: List[Dict[str, Any]]):
     
     # 写入数据
     for row_idx, item in enumerate(data, 2):
-        # 基金代码
-        ws.cell(row=row_idx, column=1, value=item.get('productCode', '')).border = thin_border
+        # 基金代码（存储为文本格式，防止科学计数法）
+        code_cell = ws.cell(row=row_idx, column=1, value=str(item.get('productCode', '')))
+        code_cell.border = thin_border
+        code_cell.number_format = '@'  # 文本格式
+        code_cell.alignment = Alignment(horizontal='center')
         
         # 基金名称
         ws.cell(row=row_idx, column=2, value=item.get('productName', '')).border = thin_border
@@ -411,15 +414,33 @@ def main():
     # 查询每只基金
     results = []
     for i, code in enumerate(fund_codes, 1):
-        print(f"正在查询 [{i}/{len(fund_codes)}]: {code}", file=sys.stderr)
+        # 输出JSON格式进度（供前端解析）
+        progress_data = {
+            "type": "progress",
+            "current": i,
+            "total": len(fund_codes),
+            "fundCode": code,
+            "message": f"正在处理 {i}/{len(fund_codes)}: {code}"
+        }
+        print(f"PROGRESS:{json.dumps(progress_data, ensure_ascii=False)}", flush=True)
+        
         result = query_fund(code)
         results.append(result)
-        print(f"  完成: {result.get('productName', '未知')}", file=sys.stderr)
+        
+        # 输出完成信息
+        complete_data = {
+            "type": "complete_item",
+            "current": i,
+            "total": len(fund_codes),
+            "fundCode": code,
+            "fundName": result.get('productName', '未知')
+        }
+        print(f"COMPLETE:{json.dumps(complete_data, ensure_ascii=False)}", flush=True)
     
     # 写入输出文件
     print(f"正在生成结果文件: {output_path}", file=sys.stderr)
     write_excel(output_path, results)
-    print(f"处理完成！共处理 {len(results)} 只基金", file=sys.stderr)
+    print(f"DONE", flush=True)
 
 if __name__ == "__main__":
     main()

@@ -1,61 +1,78 @@
 'use client';
 
-import { useState, useRef } from 'react';
+import { useState, useRef, useCallback, useEffect } from 'react';
 import styles from './page.module.css';
 
 interface FeeItem {
-  condition: string;
-  rate: string;
+  condition?: string;
+  rate?: string;
+  period?: string;
 }
 
-interface RedemptionItem {
-  period: string;
-  rate: string;
-}
-
-interface FundData {
+interface ResultData {
   productCode: string;
   productName: string;
   fundManager: string;
   riskDisclosureSection: string;
   purchaseFeeTable: FeeItem[];
-  redemptionFeeTable: RedemptionItem[];
-}
-
-interface ApiResponse {
-  success: boolean;
-  data?: FundData;
-  error?: string;
+  redemptionFeeTable: FeeItem[];
 }
 
 interface BatchProgress {
   total: number;
   current: number;
   currentCode: string;
+  fundName: string;
   status: 'idle' | 'processing' | 'completed' | 'error';
 }
 
-export default function ParseProspectusPage() {
+// 进度存储（跨请求）
+let currentBatchProgress: BatchProgress = {
+  total: 0,
+  current: 0,
+  currentCode: '',
+  fundName: '',
+  status: 'idle'
+};
+
+export default function Home() {
   const [fundCode, setFundCode] = useState('');
   const [loading, setLoading] = useState(false);
-  const [result, setResult] = useState<FundData | null>(null);
+  const [result, setResult] = useState<ResultData | null>(null);
   const [error, setError] = useState('');
   
-  // 批量上传相关
+  // 批量上传相关状态
+  const [selectedFileName, setSelectedFileName] = useState('');
   const [uploading, setUploading] = useState(false);
+  const [downloadUrl, setDownloadUrl] = useState<string | null>(null);
   const [batchProgress, setBatchProgress] = useState<BatchProgress>({
     total: 0,
     current: 0,
     currentCode: '',
+    fundName: '',
     status: 'idle'
   });
-  const [downloadUrl, setDownloadUrl] = useState<string | null>(null);
-  const [selectedFileName, setSelectedFileName] = useState<string>('');
+  
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const pollingRef = useRef<NodeJS.Timeout | null>(null);
+
+  // 清理函数
+  useEffect(() => {
+    return () => {
+      if (pollingRef.current) {
+        clearInterval(pollingRef.current);
+      }
+    };
+  }, []);
 
   const handleQuery = async () => {
-    if (!fundCode || !/^\d{6}$/.test(fundCode)) {
-      setError('请输入有效的6位基金代码');
+    if (!fundCode.trim()) {
+      setError('请输入基金代码');
+      return;
+    }
+
+    if (!/^\d{6}$/.test(fundCode)) {
+      setError('基金代码必须是6位数字');
       return;
     }
 
@@ -65,9 +82,9 @@ export default function ParseProspectusPage() {
 
     try {
       const response = await fetch(`/api/parse-prospectus?code=${fundCode}`);
-      const data: ApiResponse = await response.json();
+      const data = await response.json();
 
-      if (data.success && data.data) {
+      if (data.success) {
         setResult(data.data);
       } else {
         setError(data.error || '查询失败');
@@ -79,20 +96,6 @@ export default function ParseProspectusPage() {
     }
   };
 
-  const handleFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (file) {
-      setSelectedFileName(file.name);
-      setDownloadUrl(null);
-      setBatchProgress({
-        total: 0,
-        current: 0,
-        currentCode: '',
-        status: 'idle'
-      });
-    }
-  };
-
   const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -101,15 +104,51 @@ export default function ParseProspectusPage() {
     setUploading(true);
     setError('');
     setDownloadUrl(null);
-    setBatchProgress({
-      total: 1,
+    
+    // 重置进度状态
+    currentBatchProgress = {
+      total: 0,
       current: 0,
       currentCode: '',
+      fundName: '',
       status: 'processing'
-    });
+    };
+    setBatchProgress({ ...currentBatchProgress });
 
     const formData = new FormData();
     formData.append('file', file);
+
+    // 开始轮询进度
+    pollingRef.current = setInterval(async () => {
+      try {
+        const progressRes = await fetch('/api/batch-progress');
+        const progressData = await progressRes.json();
+        
+        if (progressData.status === 'idle') {
+          // 还没开始
+          return;
+        }
+        
+        currentBatchProgress = {
+          total: progressData.total || 1,
+          current: progressData.current || 0,
+          currentCode: progressData.currentCode || '',
+          fundName: progressData.fundName || '',
+          status: progressData.status || 'processing'
+        };
+        setBatchProgress({ ...currentBatchProgress });
+        
+        // 如果完成或出错，停止轮询
+        if (progressData.status === 'completed' || progressData.status === 'error') {
+          if (pollingRef.current) {
+            clearInterval(pollingRef.current);
+            pollingRef.current = null;
+          }
+        }
+      } catch (err) {
+        console.error('进度查询失败:', err);
+      }
+    }, 500);
 
     try {
       const response = await fetch('/api/parse-prospectus', {
@@ -117,29 +156,48 @@ export default function ParseProspectusPage() {
         body: formData,
       });
 
+      // 停止轮询
+      if (pollingRef.current) {
+        clearInterval(pollingRef.current);
+        pollingRef.current = null;
+      }
+
       if (response.ok) {
         const blob = await response.blob();
         const url = window.URL.createObjectURL(blob);
         setDownloadUrl(url);
-        setBatchProgress(prev => ({
-          ...prev,
-          current: prev.total,
+        currentBatchProgress = {
+          ...currentBatchProgress,
+          current: currentBatchProgress.total,
           status: 'completed'
-        }));
+        };
+        setBatchProgress({ ...currentBatchProgress });
       } else {
         const data = await response.json();
         setError(data.error || '处理失败');
-        setBatchProgress(prev => ({
-          ...prev,
+        currentBatchProgress = {
+          ...currentBatchProgress,
           status: 'error'
-        }));
+        };
+        setBatchProgress({
+          ...currentBatchProgress,
+          status: 'error'
+        });
       }
     } catch (err) {
       setError('网络请求失败');
-      setBatchProgress(prev => ({
-        ...prev,
+      if (pollingRef.current) {
+        clearInterval(pollingRef.current);
+        pollingRef.current = null;
+      }
+      currentBatchProgress = {
+        ...currentBatchProgress,
         status: 'error'
-      }));
+      };
+      setBatchProgress({
+        ...currentBatchProgress,
+        status: 'error'
+      });
     } finally {
       setUploading(false);
       if (fileInputRef.current) {
@@ -159,6 +217,10 @@ export default function ParseProspectusPage() {
     }
   };
 
+  const progressPercent = batchProgress.total > 0 
+    ? Math.round((batchProgress.current / batchProgress.total) * 100) 
+    : 0;
+
   return (
     <div className={styles.container}>
       <header className={styles.header}>
@@ -168,36 +230,41 @@ export default function ParseProspectusPage() {
         </p>
       </header>
 
-      <div className={styles.mainContent}>
+      <main className={styles.mainContent}>
         {/* 单个查询 */}
         <section className={styles.querySection}>
           <h2>单个基金查询</h2>
+          
           <div className={styles.queryForm}>
             <div className={styles.inputGroup}>
               <label htmlFor="fundCode">基金代码</label>
               <input
                 id="fundCode"
                 type="text"
-                value={fundCode}
-                onChange={(e) => setFundCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
                 placeholder="请输入6位基金代码"
                 maxLength={6}
-                disabled={loading}
+                value={fundCode}
+                onChange={(e) => {
+                  setFundCode(e.target.value);
+                  setError('');
+                  setResult(null);
+                }}
+                onKeyDown={(e) => e.key === 'Enter' && handleQuery()}
               />
             </div>
             <button 
-              className={styles.queryButton}
+              className={styles.queryButton} 
               onClick={handleQuery}
-              disabled={loading || !fundCode}
+              disabled={loading}
             >
               {loading ? '查询中...' : '查询'}
             </button>
           </div>
-          
-          {error && <div className={styles.error}>{error}</div>}
+
+          {error && <p className={styles.errorMessage}>{error}</p>}
 
           {result && (
-            <div className={styles.result}>
+            <div className={styles.resultSection}>
               <h3>查询结果</h3>
               <div className={styles.resultGrid}>
                 <div className={styles.resultItem}>
@@ -273,11 +340,17 @@ export default function ParseProspectusPage() {
             <div className={styles.progressContainer}>
               {batchProgress.status === 'processing' && (
                 <>
-                  <div className={styles.progressBar}>
-                    <div className={styles.progressFill} style={{ width: '100%' }}></div>
+                  <div className={styles.progressBarContainer}>
+                    <div className={styles.progressBar}>
+                      <div 
+                        className={styles.progressFill} 
+                        style={{ width: `${progressPercent}%` }}
+                      ></div>
+                    </div>
+                    <span className={styles.progressPercent}>{progressPercent}%</span>
                   </div>
                   <p className={styles.progressText}>
-                    正在处理中，请稍候...
+                    正在处理 {batchProgress.current}/{batchProgress.total}：{batchProgress.fundName || batchProgress.currentCode}
                   </p>
                 </>
               )}
@@ -349,7 +422,7 @@ export default function ParseProspectusPage() {
             <li><strong>示例基金代码：</strong>320022、027051、000001等</li>
           </ul>
         </section>
-      </div>
+      </main>
     </div>
   );
 }
