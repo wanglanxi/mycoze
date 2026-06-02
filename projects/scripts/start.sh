@@ -10,9 +10,5 @@ cd "$PROJECT_DIR"
 export PORT=5000
 export HOSTNAME=0.0.0.0
 
-# 清理 5000 端口残留进程（幂等性）
-fuser -k 5000/tcp 2>/dev/null || true
-sleep 1
-
-echo "Starting HTTP service on port 5000..."
-exec node dist/server.js
+echo "Starting Next.js production server on port 5000..."
+exec node_modules/.bin/next start -p 5000 -H 0.0.0.0
