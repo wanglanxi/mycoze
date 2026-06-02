@@ -173,11 +173,14 @@ export async function POST(request: NextRequest) {
         // ignore
       }
 
-      return new NextResponse(outputBuffer, {
+      // 将 Buffer 转换为 Uint8Array 以兼容 NextResponse
+      const uint8Array = new Uint8Array(outputBuffer);
+
+      return new NextResponse(uint8Array, {
         status: 200,
         headers: {
           'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-          'Content-Disposition': `attachment; filename="基金信息查询结果.xlsx"`,
+          'Content-Disposition': `attachment; filename="fund_query_results.xlsx"`,
         },
       });
     } else {

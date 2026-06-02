@@ -180,15 +180,22 @@ def extract_risk_section(pdf_path: str) -> str:
             r'风险揭示[^\n甲乙丙丁]*?第[零一二三四五六七八九十百千0-9]+部分',
             r'风险揭示的??(?:内容|说明|披露)[^\n]*?(?:第[零一二三四五六七八九十百千0-9]+部分|第[0-9]+部分)',
             r'(?:第[零一二三四五六七八九十百千0-9]+部分|第[0-9]+部分)[^\n]*?风险揭示',
+            r'([零一二三四五六七八九十百千0-9]+)[、,，]\s*风险揭示',  # 匹配 "十八、风险揭示" 格式
         ]
         
         for pattern in patterns:
             match = re.search(pattern, full_text)
             if match:
                 section = match.group(0)
-                section_match = re.search(r'第[零一二三四五六七八九十百千0-9]+部分', section)
+                # 提取章节编号（可能是"十八"或"第...部分"格式）
+                section_match = re.search(r'第?[零一二三四五六七八九十百千0-9]+部分', section)
                 if section_match:
                     return section_match.group(0)
+                # 如果匹配的是"十八、风险揭示"格式，直接返回"第X部分"
+                num_match = re.search(r'[零一二三四五六七八九十百千0-9]+[、]', section)
+                if num_match:
+                    num = num_match.group(0).rstrip('、')
+                    return f"第{num}部分"
         
         if '风险揭示' in full_text:
             pages = full_text.split('=== Page')
@@ -218,7 +225,8 @@ def query_fund(fund_code: str) -> Dict[str, Any]:
     # 获取基金详情
     fund_detail = get_fund_detail(fund_code)
     if fund_detail:
-        result["productName"] = fund_detail.get('fundName', '') + fund_detail.get('fundTypeName', '')
+        # 优先使用fundShortName（已经是完整名称），否则使用fundName
+        result["productName"] = fund_detail.get('fundShortName') or fund_detail.get('fundName', '')
         result["fundManager"] = fund_detail.get('fundCompanyName', '')
     
     # 获取费率数据
