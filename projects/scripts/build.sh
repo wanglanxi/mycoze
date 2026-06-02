@@ -1,9 +1,9 @@
 #!/bin/bash
 set -Eeuo pipefail
 
-# 基于脚本位置定位项目根目录
+# 基于脚本位置定位项目根目录（scripts的上一级）
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
-PROJECT_DIR="$SCRIPT_DIR"
+PROJECT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 cd "$PROJECT_DIR"
 
 echo "Installing dependencies..."
