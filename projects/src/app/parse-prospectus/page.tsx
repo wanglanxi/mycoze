@@ -28,6 +28,13 @@ interface ApiResponse {
   error?: string;
 }
 
+interface BatchProgress {
+  total: number;
+  current: number;
+  currentCode: string;
+  status: 'idle' | 'processing' | 'completed' | 'error';
+}
+
 export default function ParseProspectusPage() {
   const [fundCode, setFundCode] = useState('');
   const [loading, setLoading] = useState(false);
@@ -36,6 +43,14 @@ export default function ParseProspectusPage() {
   
   // 批量上传相关
   const [uploading, setUploading] = useState(false);
+  const [batchProgress, setBatchProgress] = useState<BatchProgress>({
+    total: 0,
+    current: 0,
+    currentCode: '',
+    status: 'idle'
+  });
+  const [downloadUrl, setDownloadUrl] = useState<string | null>(null);
+  const [selectedFileName, setSelectedFileName] = useState<string>('');
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const handleQuery = async () => {
@@ -64,12 +79,34 @@ export default function ParseProspectusPage() {
     }
   };
 
+  const handleFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (file) {
+      setSelectedFileName(file.name);
+      setDownloadUrl(null);
+      setBatchProgress({
+        total: 0,
+        current: 0,
+        currentCode: '',
+        status: 'idle'
+      });
+    }
+  };
+
   const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
 
+    setSelectedFileName(file.name);
     setUploading(true);
     setError('');
+    setDownloadUrl(null);
+    setBatchProgress({
+      total: 1,
+      current: 0,
+      currentCode: '',
+      status: 'processing'
+    });
 
     const formData = new FormData();
     formData.append('file', file);
@@ -81,28 +118,44 @@ export default function ParseProspectusPage() {
       });
 
       if (response.ok) {
-        // 下载文件
         const blob = await response.blob();
         const url = window.URL.createObjectURL(blob);
-        const a = document.createElement('a');
-        a.href = url;
-        a.download = '基金信息查询结果.xlsx';
-        document.body.appendChild(a);
-        a.click();
-        document.body.removeChild(a);
-        window.URL.revokeObjectURL(url);
+        setDownloadUrl(url);
+        setBatchProgress(prev => ({
+          ...prev,
+          current: prev.total,
+          status: 'completed'
+        }));
       } else {
         const data = await response.json();
         setError(data.error || '处理失败');
+        setBatchProgress(prev => ({
+          ...prev,
+          status: 'error'
+        }));
       }
     } catch (err) {
       setError('网络请求失败');
+      setBatchProgress(prev => ({
+        ...prev,
+        status: 'error'
+      }));
     } finally {
       setUploading(false);
-      // 清空文件选择
       if (fileInputRef.current) {
         fileInputRef.current.value = '';
       }
+    }
+  };
+
+  const handleDownload = () => {
+    if (downloadUrl) {
+      const a = document.createElement('a');
+      a.href = downloadUrl;
+      a.download = '基金信息查询结果.xlsx';
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
     }
   };
 
@@ -176,7 +229,7 @@ export default function ParseProspectusPage() {
                   </thead>
                   <tbody>
                     {result.purchaseFeeTable.map((item, index) => (
-                      <tr key={index}>
+                      <tr key={`purchase-${index}`}>
                         <td>{item.condition}</td>
                         <td>{item.rate}</td>
                       </tr>
@@ -196,7 +249,7 @@ export default function ParseProspectusPage() {
                   </thead>
                   <tbody>
                     {result.redemptionFeeTable.map((item, index) => (
-                      <tr key={index}>
+                      <tr key={`redemption-${index}`}>
                         <td>{item.period}</td>
                         <td>{item.rate}</td>
                       </tr>
@@ -214,6 +267,48 @@ export default function ParseProspectusPage() {
           <p className={styles.hint}>
             上传包含基金代码的Excel文件（.xlsx或.xls），支持批量查询并导出结果
           </p>
+          
+          {/* 进度显示 */}
+          {batchProgress.status !== 'idle' && (
+            <div className={styles.progressContainer}>
+              {batchProgress.status === 'processing' && (
+                <>
+                  <div className={styles.progressBar}>
+                    <div className={styles.progressFill} style={{ width: '100%' }}></div>
+                  </div>
+                  <p className={styles.progressText}>
+                    正在处理中，请稍候...
+                  </p>
+                </>
+              )}
+              {batchProgress.status === 'completed' && (
+                <div className={styles.progressCompleted}>
+                  <span className={styles.checkIcon}>✓</span>
+                  <p>处理完成！</p>
+                </div>
+              )}
+              {batchProgress.status === 'error' && (
+                <div className={styles.progressError}>
+                  <span className={styles.errorIcon}>✗</span>
+                  <p>处理失败，请重试</p>
+                </div>
+              )}
+            </div>
+          )}
+          
+          {/* 下载按钮 */}
+          {downloadUrl && (
+            <div className={styles.downloadSection}>
+              <button className={styles.downloadButton} onClick={handleDownload}>
+                <span className={styles.downloadIcon}>↓</span>
+                下载查询结果Excel
+              </button>
+              <span className={styles.downloadHint}>
+                文件名：基金信息查询结果.xlsx
+              </span>
+            </div>
+          )}
+
           <div className={styles.uploadArea}>
             <input
               ref={fileInputRef}
@@ -224,9 +319,14 @@ export default function ParseProspectusPage() {
               id="file-upload"
               className={styles.fileInput}
             />
-            <label htmlFor="file-upload" className={styles.uploadLabel}>
-              {uploading ? '处理中...' : '选择Excel文件'}
+            <label htmlFor="file-upload" className={uploading ? styles.uploadLabelDisabled : styles.uploadLabel}>
+              {uploading ? '处理中，请稍候...' : '选择Excel文件'}
             </label>
+            {selectedFileName && !uploading && !downloadUrl && (
+              <span className={styles.selectedFile}>
+                已选择: {selectedFileName}
+              </span>
+            )}
             <span className={styles.fileHint}>
               Excel中包含基金代码的单元格（每行/每列一个代码）
             </span>
@@ -238,7 +338,7 @@ export default function ParseProspectusPage() {
           <h2>使用说明</h2>
           <ul>
             <li><strong>单个查询：</strong>输入6位基金代码，点击查询获取详细信息</li>
-            <li><strong>批量查询：</strong>上传Excel文件，文件应包含基金代码列，支持一列或多列数据</li>
+            <li><strong>批量查询：</strong>上传Excel文件，处理完成后点击下载按钮获取结果</li>
             <li><strong>数据来源：</strong>
               <ul>
                 <li>基金名称、管理人：工商银行API</li>
